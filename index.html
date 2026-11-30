@@ -1768,9 +1768,9 @@ function doLogin() {
             supaAuth('logout',{},SUPA_TOKEN).catch(function(){});
             return;
           }
-          if(m.status==='declined'){
+          if(m.status==='declined'||m.status==='removed'){
             document.getElementById('li-err').style.display='block';
-            document.getElementById('li-err').textContent='This registration was not approved. Please contact the Secretary.';
+            document.getElementById('li-err').textContent='This account is not active. Please contact the Secretary.';
             document.getElementById('li-btn').style.opacity='1';
             document.getElementById('li-btn').textContent='Sign in';
             supaAuth('logout',{},SUPA_TOKEN).catch(function(){});
@@ -6444,14 +6444,14 @@ var adminTab='register';
 function removeMember(mid){
   var m=gm(mid);
   if(!m)return;
-  if(!confirm('Remove '+m.name+' from the register? This cannot be undone.'))return;
-  supa('members?id=eq.'+mid,{method:'DELETE'})
+  if(!confirm('Remove '+m.name+' from the register? They will no longer appear in the portal or be able to sign in. Their past records are kept, and this can be reversed in Supabase if needed.'))return;
+  supa('members?id=eq.'+mid,{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify({status:'removed'})})
     .then(function(r){
       if(r.ok||r.status===204){
         MEMBERS=MEMBERS.filter(function(x){return x.id!==mid;});
         rMembersAdmin();
       } else {
-        r.text().then(function(t){ alert('Delete failed ('+r.status+'): '+(t||'no detail')); });
+        r.text().then(function(t){ alert('Remove failed ('+r.status+'): '+(t||'no detail')); });
       }
     }).catch(function(e){alert('Network error: '+e.message);});
 }
@@ -10302,7 +10302,7 @@ function restoreSession(){
     .then(function(rows){
       if(!rows||!rows.length){ try{localStorage.removeItem('lon_session');}catch(e){} return; }
       var m=rows[0];
-      if(m.status==='pending'||m.status==='declined'){ try{localStorage.removeItem('lon_session');}catch(e){} return; }
+      if(m.status==='pending'||m.status==='declined'||m.status==='removed'){ try{localStorage.removeItem('lon_session');}catch(e){} return; }
       CU={id:m.id,name:m.name,email:m.email,office:m.office||'',deg:m.deg,
           ugle:m.ugle||'',dob:m.dob||'',init:m.init||'',pass_:m.pass_||'',raise:m.raise||'',
           sub:m.sub,phone:m.phone||'',firstLogin:m.first_login,
@@ -10529,7 +10529,7 @@ function syncProgressDown(){
 window.addEventListener('online', function(){ syncProgressUp(); });
 setInterval(function(){ if(navigator.onLine) syncProgressUp(); }, 120000); // every 2 min
 
-var BUILD_STAMP='2026-11-30 09:23:46'; console.log('Portal build '+BUILD_STAMP);
+var BUILD_STAMP='2026-11-30 09:28:54'; console.log('Portal build '+BUILD_STAMP);
 
 function toggleSharePractice(){
   if(!CU)return;
