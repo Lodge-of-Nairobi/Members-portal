@@ -6451,7 +6451,7 @@ function removeMember(mid){
         MEMBERS=MEMBERS.filter(function(x){return x.id!==mid;});
         rMembersAdmin();
       } else {
-        alert('Delete failed — check Supabase permissions.');
+        r.text().then(function(t){ alert('Delete failed ('+r.status+'): '+(t||'no detail')); });
       }
     }).catch(function(e){alert('Network error: '+e.message);});
 }
@@ -10529,7 +10529,7 @@ function syncProgressDown(){
 window.addEventListener('online', function(){ syncProgressUp(); });
 setInterval(function(){ if(navigator.onLine) syncProgressUp(); }, 120000); // every 2 min
 
-var BUILD_STAMP='2026-11-27 15:05:29'; console.log('Portal build '+BUILD_STAMP);
+var BUILD_STAMP='2026-11-30 09:23:46'; console.log('Portal build '+BUILD_STAMP);
 
 function toggleSharePractice(){
   if(!CU)return;
