@@ -10151,8 +10151,7 @@ function checkSubsReminder(){
   if(!inWindow)return;
   pushNotice('info', reminderTitle,
     'Subscriptions for the '+subYear+' lodge year are now due. Please arrange payment with the Treasurer. '+
-    'If you have already remitted your subscription, kindly disregard this notice. '+
-    'This is an automatically generated reminder. Thank you, Brother.',
+    'This reminder is automatically generated; kindly disregard it if you have already remitted your subscription — thank you, Brother.',
     'all');
 }
 
@@ -10533,7 +10532,7 @@ function syncProgressDown(){
 window.addEventListener('online', function(){ syncProgressUp(); });
 setInterval(function(){ if(navigator.onLine) syncProgressUp(); }, 120000); // every 2 min
 
-var BUILD_STAMP='2026-12-04 06:20:51'; console.log('Portal build '+BUILD_STAMP);
+var BUILD_STAMP='2026-12-04 06:31:34'; console.log('Portal build '+BUILD_STAMP);
 
 function toggleSharePractice(){
   if(!CU)return;
