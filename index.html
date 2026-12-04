@@ -10134,8 +10134,9 @@ function checkSubsReminder(){
   if(CU.role!=='treasurer'&&CU.role!=='secretary'&&CU.role!=='master')return;
   var subYear=SUB_YEAR;  // computed with the Dec-installation rollover
   var reminderTitle='Subscriptions due — '+subYear;
-  // Already sent for this year?
-  var exists=NOTICES.find(function(n){return n.title===reminderTitle;});
+  // Already sent for this year? (an archived reminder no longer blocks a fresh
+  // one — archive the current reminder to have a corrected one re-issued)
+  var exists=NOTICES.find(function(n){return n.title===reminderTitle&&!n.archived;});
   if(exists)return;
   // Are we actually past the rollover (i.e. is it the new year)? computeSubYear
   // already reflects that; we only send once we're in the new period AND it's on
@@ -10532,7 +10533,7 @@ function syncProgressDown(){
 window.addEventListener('online', function(){ syncProgressUp(); });
 setInterval(function(){ if(navigator.onLine) syncProgressUp(); }, 120000); // every 2 min
 
-var BUILD_STAMP='2026-12-04 06:31:34'; console.log('Portal build '+BUILD_STAMP);
+var BUILD_STAMP='2026-12-04 06:38:21'; console.log('Portal build '+BUILD_STAMP);
 
 function toggleSharePractice(){
   if(!CU)return;
