@@ -2383,17 +2383,34 @@ function nw(){
   var hash=(window.location.hash||'').replace(/^#/,'');
   var query=(window.location.search||'').replace(/^\?/,'');
   var all=hash+'&'+query;
-  if(all.indexOf('type=recovery')>-1 || all.indexOf('access_token=')>-1 || all.indexOf('token_hash=')>-1){
+  if(all.indexOf('type=recovery')>-1 || all.indexOf('access_token=')>-1 || all.indexOf('token_hash=')>-1 || all.indexOf('error=')>-1){
     var params={};
     all.split('&').forEach(function(kv){
       if(!kv)return;
-      var p=kv.split('='); params[p[0]]=decodeURIComponent(p[1]||'');
+      var p=kv.split('='); params[p[0]]=decodeURIComponent((p[1]||'').replace(/\+/g,' '));
     });
-    // Our email template puts the TokenHash in access_token. It's a hash that
-    // must be verified to obtain a real session token.
-    window._recoveryTokenHash=params.token_hash||params.access_token||null;
+    // Expired / already-used / invalid link: Supabase redirects back with error
+    // params instead of a token. Show a clear recovery path, don't auto-restore.
+    if(params.error||params.error_code){
+      window._inRecovery=true;
+      showRecoveryError();
+      return;
+    }
+    var isRecovery = params.type==='recovery' || !!params.token_hash;
+    if(!isRecovery) return;  // leave any non-recovery flow alone
+    var atok=params.access_token||'';
+    // A real, already-verified session access token is a JWT (eyJ….….…).
+    // Supabase's implicit flow redirects here with one after verifying the link
+    // itself — it must be USED directly, never re-verified as a token hash.
+    var isJWT=/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(atok);
+    if(isJWT){
+      window._recoverySession=atok;
+    } else {
+      // PKCE / OTP style: a short token hash we must exchange for a session.
+      window._recoveryTokenHash=params.token_hash||params.token||atok||null;
+    }
     window._recoveryType=params.type||'recovery';
-    if(window._recoveryTokenHash){
+    if(window._recoverySession||window._recoveryTokenHash){
       showSetPassword();
       window._inRecovery=true;
     }
@@ -2425,36 +2442,61 @@ function submitNewPassword(){
   var showErr=function(m){err.style.display='block';err.textContent=m;};
   if(!pw1||pw1.length<6){showErr('Password must be at least 6 characters.');return;}
   if(pw1!==pw2){showErr('Passwords do not match.');return;}
-  // Step 1: verify the recovery token hash to obtain a real access token
   var btn=document.querySelector('#pg-login button');
   if(btn){btn.textContent='Setting…';}
+  var resetBtn=function(){ if(btn)btn.textContent='Set password & sign in'; };
+  // Update the password using a valid session access token.
+  var updatePassword=function(accessToken){
+    return fetch(SUPA_URL+'/auth/v1/user',{
+      method:'PUT',
+      headers:{'apikey':SUPA_KEY,'Content-Type':'application/json','Authorization':'Bearer '+accessToken},
+      body:JSON.stringify({password:pw1})
+    }).then(function(r){return r.json().then(function(d){return {ok:r.ok,status:r.status,d:d||{}};});})
+    .then(function(res){
+      var d=res.d;
+      if(!res.ok||d.error||d.msg){
+        showErr('Could not set password: '+(d.error_description||d.msg||d.error||('error '+res.status)));
+        resetBtn(); return;
+      }
+      window.location.hash='';
+      try{history.replaceState(null,'',window.location.pathname);}catch(e){}
+      alert('Password updated. Please sign in with your new password.');
+      window.location.reload();
+    });
+  };
+  // Case 1: the recovery link already carried a verified session (implicit flow).
+  // Use it directly — do NOT verify it again.
+  if(window._recoverySession){
+    updatePassword(window._recoverySession).catch(function(){showErr('Network error. Please try again.');resetBtn();});
+    return;
+  }
+  // Case 2: exchange the recovery token hash for a session, then update.
   fetch(SUPA_URL+'/auth/v1/verify',{
     method:'POST',
     headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
     body:JSON.stringify({type:'recovery',token_hash:window._recoveryTokenHash})
   }).then(function(r){return r.json();})
   .then(function(v){
-    var accessToken=v.access_token;
+    var accessToken=v&&v.access_token;
     if(!accessToken){
-      // Some Supabase configs return the session directly usable as access_token
-      showErr('This reset link has expired or was already used. Please request a new one.');
-      if(btn)btn.textContent='Set password & sign in';
-      return;
+      showErr('This reset link has expired or was already used. Please request a new one from “Forgot password?”.');
+      resetBtn(); return;
     }
-    // Step 2: update the password using the verified session
-    return fetch(SUPA_URL+'/auth/v1/user',{
-      method:'PUT',
-      headers:{'apikey':SUPA_KEY,'Content-Type':'application/json','Authorization':'Bearer '+accessToken},
-      body:JSON.stringify({password:pw1})
-    }).then(function(r){return r.json();})
-    .then(function(d){
-      if(d.error||d.msg){showErr('Could not set password: '+(d.error_description||d.msg||d.error||'try again'));if(btn)btn.textContent='Set password & sign in';return;}
-      window.location.hash='';
-      try{history.replaceState(null,'',window.location.pathname);}catch(e){}
-      alert('Password updated. Please sign in with your new password.');
-      window.location.reload();
-    });
-  }).catch(function(e){showErr('Network error. Please try again.');if(btn)btn.textContent='Set password & sign in';});
+    return updatePassword(accessToken);
+  }).catch(function(e){showErr('Network error. Please try again.');resetBtn();});
+}
+
+// Shown when a recovery link comes back expired / already used / invalid.
+function showRecoveryError(){
+  var login=document.getElementById('pg-login');
+  if(!login)return;
+  login.style.display='flex';
+  var appEl=document.getElementById('pg-app'); if(appEl)appEl.style.display='none';
+  login.innerHTML='<div style="max-width:340px;width:100%;padding:24px;text-align:center">'+
+    '<div style="font-size:20px;font-weight:700;color:var(--navy);font-family:Georgia,serif;margin-bottom:8px">Reset link not valid</div>'+
+    '<div style="font-size:13px;color:var(--t2);line-height:1.5;margin-bottom:18px">This password reset link has expired or has already been used. Please return to sign in and choose “Forgot password?” to request a new one.</div>'+
+    '<button class="btn btn-navy" style="width:100%;justify-content:center" onclick="location.href=location.pathname">Back to sign in</button>'+
+    '</div>';
 }
 
 
@@ -10116,13 +10158,24 @@ function forgotPassword(){
     if(!email)return;
     email=email.trim();
   }
-  fetch(SUPA_URL+'/auth/v1/recover?redirect_to='+encodeURIComponent('https://kmagita.github.io/lodge-of-nairobi-portal/'),{
+  // Return the reset link to wherever this portal is actually served from
+  // (normalised to the directory), so it never points at a stale address.
+  var redirect=location.href.split('#')[0].split('?')[0].replace(/[^/]*$/,'');
+  fetch(SUPA_URL+'/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{
     method:'POST',
     headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
     body:JSON.stringify({email:email.toLowerCase()})
   }).then(function(r){
-    // Supabase returns 200 whether or not the email exists (privacy)
-    alert('If an account exists for '+email+', a password reset link has been sent. Please check your email.');
+    // Supabase returns 200 whether or not the email exists (privacy). Only a
+    // real failure (bad config, rate limit, server error) should say so.
+    if(r.ok){
+      alert('If an account exists for '+email+', a password reset link has been sent. Please check your email, including the spam folder.');
+      return;
+    }
+    if(r.status===429){ alert('Too many reset requests just now. Please wait a few minutes and try again.'); return; }
+    return r.json().then(function(d){
+      alert('Could not send reset link: '+((d&&(d.msg||d.error_description||d.error))||('request failed, error '+r.status)));
+    }).catch(function(){ alert('Could not send reset link (error '+r.status+'). Please try again later.'); });
   }).catch(function(e){
     alert('Could not send reset link. Please check your connection and try again.');
   });
@@ -10533,7 +10586,7 @@ function syncProgressDown(){
 window.addEventListener('online', function(){ syncProgressUp(); });
 setInterval(function(){ if(navigator.onLine) syncProgressUp(); }, 120000); // every 2 min
 
-var BUILD_STAMP='2026-12-04 06:38:21'; console.log('Portal build '+BUILD_STAMP);
+var BUILD_STAMP='2026-12-13 16:10:02'; console.log('Portal build '+BUILD_STAMP);
 
 function toggleSharePractice(){
   if(!CU)return;
